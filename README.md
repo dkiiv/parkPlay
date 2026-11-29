@@ -149,6 +149,9 @@ should return 403 (no ticket), not 404. A 404 means Caddy doesn't route that pat
 - Tap a thumbnail to play. Tap the video to show or hide the controls.
 - **Refresh** (next to the feed title, or tap the current rail tab again) reloads the feed; on
   Home/Subscriptions/History/Watch later it hides videos already shown, so you get new suggestions.
+- If the Google session expires, Home switches to **Featured channels** (public RSS from a small
+  roll of channels, no account needed) plus a link to sign in again, instead of an empty grid.
+  Set `TV_PINS` to your own comma-separated `@handles` or `UC…` channel ids to choose that roll.
 - Quality (360p-1080p) is remembered. If the car's decoder falls behind (frames decoded after
   their display time), the player steps down one level for that video and says so.
 - Account: shows whether YouTube is signed in; Sign in opens `/signin`, Sign out deletes the

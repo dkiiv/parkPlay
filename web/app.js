@@ -79,9 +79,17 @@
 
   function render(d, key) {
     if (key.startsWith('channel|') && d.title) $('feed-title').textContent = d.title;
-    if (d.needsSignIn) { $('grid').innerHTML = ''; msg('', 'Sign in to see this. <a href="/signin" class="btn primary inline">Sign in with Google</a>'); return; }
     const items = d.items || [];
+    if (d.needsSignIn) {
+      $('grid').innerHTML = '';
+      msg('', 'Sign in to see this. <a href="/signin" class="btn primary inline">Sign in with Google</a>');
+      return;
+    }
     if (!items.length) { $('grid').innerHTML = ''; msg('Nothing here.'); return; }
+    if (d.fallback === 'pins' && key === 'home|') {
+      $('feed-title').textContent = 'Featured channels';
+      msg('', 'Signed out of YouTube, so these are popular channels rather than your recommendations. <a href="/signin" class="btn primary inline">Sign in with Google</a>');
+    }
     $('grid').innerHTML = items.map((v, i) => `
       <div class="card" data-i="${i}">
         <div class="thumb"><img loading="lazy" decoding="async" src="${esc(v.thumb)}" alt="">${v.live ? '<span class="dur live">LIVE</span>' : v.duration ? `<span class="dur">${fmtTime(v.duration)}</span>` : ''}</div>
@@ -119,7 +127,7 @@
     try {
       const d = await (await fetch('/api/account', { cache: 'no-store' })).json();
       $('acct-label').textContent = d.signedIn ? 'Signed in' : 'Sign in';
-      $('acct-state').textContent = d.signedIn ? 'Signed in to YouTube. Your feeds are personalised.' : 'Not signed in. Home shows generic recommendations; Subs/History/Later need sign-in.';
+      $('acct-state').textContent = d.signedIn ? 'Signed in to YouTube. Your feeds are personalised.' : 'Not signed in. Home shows featured channels; Subs/History/Later and real recommendations need sign-in.';
       $('b-signout').style.display = d.signedIn ? '' : 'none';
       return d.signedIn;
     } catch (e) { return false; }

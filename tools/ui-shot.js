@@ -9,6 +9,8 @@ const { spawn } = require('child_process');
 const WebSocket = require(path.join(__dirname, '..', 'server', 'node_modules', 'ws'));
 const [out = '/tmp/ui.png', W = '1888', H = '1022'] = process.argv.slice(2);
 const WEB = path.join(__dirname, '..', 'web');
+// NOTE: this serves only the static files - there is no /api/feed, so the grid stays empty and the
+// "Could not load" message shows. It proves layout and icons, not feed data (that is ui-test.js).
 const srv = http.createServer((req, res) => {
   const p = new URL(req.url, 'http://x').pathname;
   const f = path.join(WEB, p === '/' ? 'index.html' : p);
