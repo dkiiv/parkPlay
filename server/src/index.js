@@ -155,6 +155,19 @@ const app = http.createServer(async (req, res) => {
       yt.prefetch(ids.slice(0, 8), 8, (m) => warmMedia(m, 1), 8); // warm all on-screen cards: ~2 MiB server-side download each, no car/VPS traffic
       res.writeHead(204); return res.end();
     }
+    if (p === '/api/watched' && req.method === 'POST') {
+      // The car reports a video once it has really been watched for a while; it must show up in
+      // YouTube's Watch history (same account) and stop being recommended again on other devices.
+      // The yt-dlp report runs in the background: never make the car wait on it.
+      let id = '';
+      try { id = String(JSON.parse(await readBody(req, 4096)).id || ''); } catch { /* ignore */ }
+      if (!/^[\w-]{11}$/.test(id)) return json(res, 400, { error: 'bad id' });
+      res.writeHead(204); res.end();
+      yt.markWatched(id)
+        .then((r) => log(`watched ${id}: ${r.skipped ? 'already reported' : 'reported to YouTube'}`))
+        .catch((e) => log(`watched ${id}: ${e.signedOut ? 'not reported, YouTube is signed out' : e.message}`));
+      return;
+    }
     if (p === '/api/account') { await yt.exportCookies(); return json(res, 200, { signedIn: yt.signedIn, user: who }); }
     if (p === '/api/account/cookies' && req.method === 'POST') {
       try { yt.saveUploadedCookies(await readBody(req, 2 * 1024 * 1024)); return json(res, 200, { ok: true }); }

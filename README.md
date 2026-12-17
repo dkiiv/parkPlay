@@ -31,6 +31,9 @@ player, not a general web browser: you can browse and play YouTube videos, nothi
   Audio, audio clock as master clock. Prefers <= 30 fps formats, 720p by default, selectable
   360p-1080p, about 120 s of read-ahead.
 - Your account: Home, Subscriptions, History and Watch later are your own after signing in once.
+- Watch history: a video that plays for 30 s (or half of a shorter video) is reported to YouTube
+  as watched (`yt-dlp --mark-watched`), so it appears in your YouTube History and stops being
+  suggested again on your computer or phone.
 - Fast start: the server pre-resolves the first results of every feed or search and the cards on
   screen, and warms the first MiB of each into a disk cache.
 - Auth without app passwords: the UI sits behind Cloudflare Access; media is served from a second

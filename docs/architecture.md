@@ -46,6 +46,7 @@ or `CF_Authorization` cookie); otherwise 403.
 | `/api/feed?kind=home\|subs\|history\|later\|search\|channel&q=&fresh=1` | GET | Video list. `fresh=1` skips the cache and, for feeds, prefers videos not shown before |
 | `/api/video/<id>` | GET | Public metadata + formats for the player; cancels queued prefetch and warms the first 8 MiB |
 | `/api/prefetch` | POST `{ids}` | Cards currently on screen (at most 8); resolved and warmed server-side |
+| `/api/watched` | POST `{id}` | Client reports a video after 30 s (or half of a shorter video) of playback; the server marks it watched on YouTube in the background (`yt-dlp --mark-watched`) |
 | `/api/account` | GET | `{signedIn, user}`; exports cookies from the kiosk Chrome when it is signed in |
 | `/api/account/cookies` | POST | Upload a Netscape `cookies.txt` (alternative to `/signin`) |
 | `/api/account/signout` | POST | Delete the exported cookies |
@@ -117,6 +118,18 @@ After signing in, `/api/account` reads the youtube.com/google.com cookies from C
 writes `TV_STATE_DIR/cookies.txt` (mode 600), which yt-dlp uses for personal feeds. Stream URLs are
 resolved **signed out** and use the cookies only as a fallback (age-restricted, members-only): signed in,
 googlevideo stops serving each format after about a minute (see troubleshooting).
+
+## Watch history
+
+YouTube records a watch in the account's Watch history only when its player sends the playback and
+watch-time beacons (`videostatsPlaybackUrl` / `videostatsWatchtimeUrl` from the signed-in player
+response). ParkPlay plays the media itself, so nothing ever reached YouTube: a video watched in
+the car stayed out of History and kept being suggested on the user's other devices. Once a video
+has really been played for 30 s (or half of a shorter video), `app.js` posts `/api/watched`; the
+server runs `yt-dlp --cookies <fresh export> --mark-watched --simulate --ignore-no-formats-error`
+in the background (about 6 s) on a private copy of the cookie jar, which sends those beacons as
+"watched to the end" (the default dedupe is one report per video per 6 h). It needs the account
+signed in; signed out, the server logs `watched <id>: not reported, YouTube is signed out`.
 
 ## Configuration
 

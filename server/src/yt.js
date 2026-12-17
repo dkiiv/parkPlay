@@ -110,6 +110,18 @@ class YT {
     });
   }
 
+  // Same invocation, but for commands whose output is text, not a JSON document (mark-watched).
+  runText(args, timeoutMs = 90000) {
+    return new Promise((resolve) => {
+      execFile(this.ytdlp, ['--ignore-config', ...args], { maxBuffer: 64 * 1024 * 1024, timeout: timeoutMs, env: { ...process.env, HOME: process.env.HOME || '/var/lib/parkplay' } },
+        (err, stdout, stderr) => resolve({
+          ok: !err, code: err ? (err.code || 1) : 0,
+          out: String(stdout || '') + String(stderr || ''),
+          message: err ? String(stderr || err.message).trim() : '',
+        }));
+    });
+  }
+
   // ---- cookies ----
   async exportCookies() {
     // Prefer the live Chrome profile (the user signed in there via /signin).
@@ -161,6 +173,7 @@ class YT {
     try { fs.unlinkSync(this.cookieFile); } catch { /* none */ }
     if (this.chrome && this.chrome.connected) await this.chrome.send('Storage.clearCookies', {}).catch(() => {});
     this.listCache.clear();
+    this.marked = new Map(); // a different account may sign in next
     this.signedIn = false;
   }
 
@@ -330,6 +343,36 @@ class YT {
     })().finally(() => this.inflight.delete(key));
     this.inflight.set(key, p);
     return p;
+  }
+
+  // ---- watch history ----
+  // Report a video as watched on YouTube, so it lands in the account's Watch history and stops
+  // being recommended as unwatched on the user's other devices. The car posts here once per video
+  // after ~30 s of real playback. yt-dlp's --mark-watched fetches the signed-in player response
+  // and sends YouTube's playback + watch-time beacons ("watched to the end"); --simulate means
+  // nothing is downloaded. Deduplicated per video (6 h) because the client may report again after
+  // a quality switch.
+  async markWatched(id) {
+    if (!/^[\w-]{11}$/.test(id)) throw new Error('bad id');
+    this.marked = this.marked || new Map(); // id -> when
+    const hit = this.marked.get(id);
+    if (hit && Date.now() - hit < 6 * 3600e3) return { skipped: 'recent' };
+    const ck = await this.cookieArgs(); // fresh jar from the signed-in kiosk Chrome (cookies rotate)
+    if (!ck.length) { const e = new Error('YouTube is not signed in'); e.signedOut = true; throw e; }
+    // yt-dlp rewrites the cookie file it is handed (and drops cookies YouTube has rotated away),
+    // so work on a private copy: a report must never clobber the jar feeds and resolves share.
+    const jar = path.join(path.dirname(this.cookieFile), `.cookies-mark-${process.pid}-${Date.now()}-${Math.floor(Math.random() * 1e6)}.txt`);
+    fs.writeFileSync(jar, fs.readFileSync(ck[1]), { mode: 0o600 });
+    try {
+      const r = await this.runText(['--cookies', jar, '--mark-watched', '--simulate', '--ignore-no-formats-error', `https://www.youtube.com/watch?v=${id}`]);
+      if (!/Marking fully watched/.test(r.out)) {
+        const why = (r.message || r.out).split('\n').filter(Boolean).pop() || 'no confirmation';
+        throw new Error('mark-watched: ' + why.slice(0, 160));
+      }
+      this.marked.set(id, Date.now());
+      if (this.marked.size > 500) for (const [k, at] of this.marked) if (Date.now() - at >= 6 * 3600e3) this.marked.delete(k);
+      return { ok: true };
+    } finally { try { fs.unlinkSync(jar); } catch { /* none */ } }
   }
 
   // Background resolve of what the user is about to tap, so a tap skips the ~3 s yt-dlp resolve.

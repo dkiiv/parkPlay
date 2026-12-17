@@ -196,7 +196,7 @@
         else spinner(null);
         $('w-play-ic').setAttribute('href', s === 'paused' ? '#i-play' : '#i-pause');
         if (s === 'playing') showOverlay(false);
-        if (s === 'paused' || s === 'ended') showOverlay(true);
+        if (s === 'paused' || s === 'ended') { showOverlay(true); watchedTick(); }
       },
       onTime: (ct, dur, ahead) => {
         if (!live() || dragging) return;
@@ -293,11 +293,35 @@
   $('seek').addEventListener('pointermove', (e) => { if (!dragging) return; const f = seekFrac(e); setFill(f, 0); $('t-cur').textContent = fmtTime(f * player.duration()); });
   $('seek').addEventListener('pointerup', (e) => { if (!dragging) return; dragging = false; cancelSwitch(); player.seek(seekFrac(e) * player.duration()); showOverlay(); });
 
+  // ---------- watch history ----------
+  // Report the video to YouTube once it has actually been watched for a while (30 s, or half of a
+  // shorter video). The server marks it watched there (yt-dlp --mark-watched), so it shows up in
+  // YouTube's History and stops being suggested again on the computer/phone. Without this the car
+  // watched nothing as far as YouTube was concerned.
+  const watchedSent = new Set();
+  let wTrack = null; // { id, gen, sec, lastT }
+  function watchedTick() {
+    if (!player) return;
+    const id = player.meta.id, ct = player.currentTime();
+    if (!wTrack || wTrack.id !== id) wTrack = { id, gen: player, sec: 0, lastT: ct };
+    else if (wTrack.gen !== player) { wTrack.gen = player; wTrack.lastT = ct; } // quality switch: keep the count
+    const d = ct - wTrack.lastT;
+    if (d > 0 && d < 20) wTrack.sec += d; // a seek jump is not watch time
+    wTrack.lastT = ct;
+    const dur = player.duration() || player.meta.duration || 0;
+    const need = Math.min(30, dur ? dur / 2 : 30);
+    if (!watchedSent.has(id) && wTrack.sec >= need) {
+      watchedSent.add(id);
+      try { navigator.sendBeacon('/api/watched', JSON.stringify({ id })); } catch (e) { /* ignore */ }
+    }
+  }
+
   // ---------- stats to server (diagnose lag without being in the car) ----------
   // Every 15 s: totals plus the last window's deltas (drop % is per window, so a bad stretch shows).
   let prevStats = null, badWindows = 0;
   function reportStats() {
     if (!player) return;
+    watchedTick();
     const s = player.stats, p = prevStats && prevStats.id === player.meta.id && prevStats.gen === player ? prevStats : null;
     const dDrawn = s.drawn - (p ? p.drawn : 0), dDrop = s.dropped - (p ? p.dropped : 0), dRaf = s.rafs - (p ? p.rafs : 0);
     const win = { drawn: dDrawn, dropped: dDrop, dropPct: dDrawn + dDrop ? Math.round(100 * dDrop / (dDrawn + dDrop)) : 0, late: s.late - (p ? p.late : 0),

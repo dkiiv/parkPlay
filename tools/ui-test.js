@@ -34,7 +34,7 @@ const warmMedia = (d, chunks) => { // mirrors index.js warmMedia()
   const v = d.video.filter((f) => f.height <= 720 && (f.fps || 30) <= 31).pop() || d.video.filter((f) => f.height <= 720).pop() || d.video[0];
   media.readAhead(d.id, v.itag, 0, v.size, chunks); media.readAhead(d.id, d.audio[0].itag, 0, d.audio[0].size, chunks);
 };
-const beacons = []; const prefetchCalls = []; const feedCalls = [];
+const beacons = []; const prefetchCalls = []; const feedCalls = []; const watchedCalls = []; let lastVideoId = null;
 
 const json = (res, code, o) => { res.writeHead(code, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(o)); };
 const body = (req) => new Promise((r) => { let b = ''; req.on('data', (c) => { b += c; }); req.on('end', () => r(b)); });
@@ -43,11 +43,12 @@ const srv = http.createServer(async (req, res) => {
   const u = new URL(req.url, 'http://x'); const p = u.pathname;
   try {
     if (p === '/api/feed') { const d = await yt.list(u.searchParams.get('kind') || 'home', u.searchParams.get('q') || '', 36, { fresh: u.searchParams.get('fresh') === '1' }); feedCalls.push(u.search); if (!process.env.NO_PREFETCH) yt.prefetch(d.items, 6, (m) => warmMedia(m, 1)); return json(res, 200, d); }
-    if (p.startsWith('/api/video/')) { slog('api/video ' + p.slice(11)); yt.cancelPrefetch(); const d = await yt.resolve(p.slice(11)); slog('resolved'); warmMedia(d, 8); return json(res, 200, YT.publicMeta(d)); }
+    if (p.startsWith('/api/video/')) { slog('api/video ' + p.slice(11)); lastVideoId = p.slice(11); yt.cancelPrefetch(); const d = await yt.resolve(p.slice(11)); slog('resolved'); warmMedia(d, 8); return json(res, 200, YT.publicMeta(d)); }
     if (p === '/api/prefetch') { const b = await body(req); prefetchCalls.push(b); if (!process.env.NO_PREFETCH) { try { yt.prefetch((JSON.parse(b).ids || []).slice(0, 8), 8, (m) => warmMedia(m, 1), 8); } catch { /* */ } } res.writeHead(204); return res.end(); }
     if (p === '/api/account') return json(res, 200, { signedIn: yt.signedIn, user: 'test' });
     if (p === '/api/ticket') return json(res, 200, { ticket: auth.issueTicket('test'), audio: '', ttl: 3600, user: 'test' });
     if (p === '/api/stats' || p === '/api/clientlog') { beacons.push([p, await body(req)]); res.writeHead(204); return res.end(); }
+    if (p === '/api/watched' && req.method === 'POST') { watchedCalls.push(await body(req)); res.writeHead(204); return res.end(); }
     if (p.startsWith('/media/')) { // same semantics as index.js serveMedia() (minus ticket/Origin, covered by api-test)
       const [, , id, itag] = p.split('/');
       const f = await yt.format(id, itag);
@@ -239,6 +240,11 @@ const srv = http.createServer(async (req, res) => {
   await tap('#w-back');
   t = await until(`document.getElementById('watch').classList.contains('hidden') && !document.getElementById('browse').classList.contains('hidden')`, 3000);
   check('back to grid', t >= 0 && (await ev(`document.querySelectorAll('#grid .card:not(.sk)').length`)) > 0, `${t} ms`);
+
+  // 8b) the watch was reported to the server once, for the video that actually played (the mock
+  // server records it instead of calling YouTube, so test runs never touch the real watch history)
+  const wIds = watchedCalls.map((b) => { try { return JSON.parse(b).id; } catch { return null; } });
+  check('watched report (history)', wIds.length === 1 && wIds[0] === lastVideoId, `${wIds.length} call(s): ${wIds.join(',')} (played ${lastVideoId})`);
 
   const clientErrs = beacons.filter((b) => b[0] === '/api/clientlog').map((b) => b[1]);
   check('no client errors', !errors.length && !clientErrs.length, [...errors, ...clientErrs].join(' | ').slice(0, 400));
